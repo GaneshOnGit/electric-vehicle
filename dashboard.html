@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EV Charging Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; background: #0f1117; color: #fff; }
+
+    .header {
+      background: #1a1d2e;
+      padding: 14px 24px;
+      border-bottom: 1px solid #2d3148;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .header h1 { font-size: 18px; font-weight: 600; color: #4ade80; flex: 1; }
+    .live-dot {
+      width: 8px; height: 8px; background: #4ade80;
+      border-radius: 50%; animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    /* EV Selector */
+    .ev-selector {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #aaa;
+    }
+    .ev-selector select {
+      background: #252840;
+      color: #fff;
+      border: 1px solid #2d3148;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    /* Auto drive toggle */
+    .auto-badge {
+      background: #1a2e1a;
+      color: #4ade80;
+      border: 1px solid #4ade80;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .auto-badge.active { background: #4ade80; color: #0f1117; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      height: calc(100vh - 57px);
+    }
+
+    .sidebar {
+      background: #1a1d2e;
+      border-right: 1px solid #2d3148;
+      overflow-y: auto;
+      padding: 14px;
+    }
+
+    .card {
+      background: #252840;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+      border: 1px solid #2d3148;
+    }
+    .card-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: #888;
+      letter-spacing: 1px;
+      margin-bottom: 10px;
+    }
+
+    .battery-pct { font-size: 44px; font-weight: 700; line-height: 1; }
+    .battery-bar-bg { background: #1a1d2e; border-radius: 6px; height: 10px; margin: 8px 0; }
+    .battery-bar { height: 10px; border-radius: 6px; transition: width 0.5s, background 0.5s; }
+    .battery-label { font-size: 12px; color: #aaa; display: flex; justify-content: space-between; }
+
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat-box { background: #1a1d2e; border-radius: 8px; padding: 10px; text-align: center; }
+    .stat-value { font-size: 20px; font-weight: 600; color: #4ade80; }
+    .stat-label { font-size: 11px; color: #888; margin-top: 3px; }
+
+    .alert-box {
+      background: #3d1515; border: 1px solid #ef4444;
+      border-radius: 8px; padding: 10px; color: #ef4444;
+      font-size: 13px; font-weight: 600; text-align: center;
+      display: none; margin-bottom: 12px;
+      animation: alertpulse 1s infinite;
+    }
+    .alert-box.show { display: block; }
+    @keyframes alertpulse { 0%,100%{opacity:1} 50%{opacity:0.7} }
+
+    .station-item {
+      background: #1a1d2e; border-radius: 8px; padding: 10px;
+      margin-bottom: 8px; border-left: 3px solid #4ade80;
+      cursor: pointer; transition: background 0.2s;
+    }
+    .station-item:hover { background: #2d3148; }
+    .station-item.rank-1 { border-left-color: #fbbf24; }
+    .station-item.rank-2 { border-left-color: #94a3b8; }
+    .station-item.rank-3 { border-left-color: #cd7c2f; }
+    .station-name { font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+    .station-meta { display: flex; gap: 8px; font-size: 11px; color: #aaa; flex-wrap: wrap; }
+    .badge {
+      background: #1a2e1a; color: #4ade80;
+      border-radius: 4px; padding: 2px 6px; font-size: 11px;
+    }
+
+    .btn-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    button {
+      flex: 1; padding: 9px; border-radius: 8px; border: none;
+      font-size: 12px; font-weight: 600; cursor: pointer; transition: opacity 0.2s;
+    }
+    button:hover { opacity: 0.85; }
+    .btn-tick    { background: #4ade80; color: #0f1117; }
+    .btn-reset   { background: #2d3148; color: #fff; }
+    .btn-refresh { background: #3b82f6; color: #fff; }
+
+    .ml-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 7px 0; border-bottom: 1px solid #2d3148; font-size: 13px;
+    }
+    .ml-row:last-child { border-bottom: none; }
+    .ml-label { color: #888; }
+    .ml-value { font-weight: 600; color: #4ade80; }
+    .ml-diff  { font-size: 11px; color: #f59e0b; }
+
+    .no-stations { text-align: center; color: #888; font-size: 13px; padding: 16px 0; }
+    #map { width: 100%; height: 100%; }
+
+    /* Demand chart */
+    .chart-wrap { position: relative; height: 120px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <div class="live-dot"></div>
+  <h1>EV Charging Navigator</h1>
+
+  <!-- EV Type Selector -->
+  <div class="ev-selector">
+    <span>EV Type:</span>
+    <select id="ev-type-select" onchange="onEVTypeChange()">
+      <option value="nissan_leaf">Nissan Leaf</option>
+      <option value="tesla_model3">Tesla Model 3</option>
+      <option value="vw_id3">Volkswagen ID.3</option>
+      <option value="bmw_ix3">BMW iX3</option>
+      <option value="kia_ev6">Kia EV6</option>
+      <option value="hyundai_kona">Hyundai Kona</option>
+      <option value="renault_zoe">Renault Zoe</option>
+      <option value="audi_q4">Audi Q4 e-tron</option>
+    </select>
+  </div>
+
+  <!-- Auto Drive Toggle -->
+  <div class="auto-badge" id="auto-btn" onclick="toggleAutoDrive()">
+    AUTO DRIVE: OFF
+  </div>
+</div>
+
+<div class="layout">
+  <div class="sidebar">
+
+    <div class="alert-box" id="alert-box">
+      LOW BATTERY — Find a charger now!
+    </div>
+
+    <div class="btn-row">
+      <button class="btn-tick"    onclick="tickEV()">Drive (Tick)</button>
+      <button class="btn-reset"   onclick="resetEV()">Reset EV</button>
+      <button class="btn-refresh" onclick="loadRecommendations()">Refresh</button>
+    </div>
+
+    <!-- Battery -->
+    <div class="card">
+      <div class="card-title">Battery Status</div>
+      <div class="battery-pct" id="battery-pct">80%</div>
+      <div class="battery-bar-bg">
+        <div class="battery-bar" id="battery-bar" style="width:80%;background:#4ade80"></div>
+      </div>
+      <div class="battery-label">
+        <span id="range-simple">Simple: 280 km</span>
+        <span id="range-ml" style="color:#fbbf24">ML: — km</span>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="card">
+      <div class="card-title">Vehicle Stats</div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-value" id="speed">40</div>
+          <div class="stat-label">Speed (km/h)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="temp">32°</div>
+          <div class="stat-label">Temperature</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="trip">0.0</div>
+          <div class="stat-label">Trip (km)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="ac-status">ON</div>
+          <div class="stat-label">AC Status</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ML Comparison -->
+    <div class="card">
+      <div class="card-title">ML vs Simple Estimate</div>
+      <div class="ml-row">
+        <span class="ml-label">Simple range</span>
+        <span class="ml-value" id="ml-simple">— km</span>
+      </div>
+      <div class="ml-row">
+        <span class="ml-label">ML prediction</span>
+        <span class="ml-value" id="ml-predicted">— km</span>
+      </div>
+      <div class="ml-row">
+        <span class="ml-label">ML improvement</span>
+        <span class="ml-diff" id="ml-diff">—</span>
+      </div>
+      <div class="ml-row">
+        <span class="ml-label">EV model</span>
+        <span class="ml-value" id="ev-type-label" style="color:#3b82f6">Nissan Leaf</span>
+      </div>
+    </div>
+
+    <!-- Stations -->
+    <div class="card">
+      <div class="card-title">Top 3 Recommended Stations</div>
+      <div id="stations-list">
+        <div class="no-stations">Click Refresh to load stations</div>
+      </div>
+    </div>
+
+    <!-- Demand Chart -->
+    <div class="card">
+      <div class="card-title">Station Demand — Next 6 Hours</div>
+      <div class="chart-wrap">
+        <canvas id="demand-chart"></canvas>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="map"></div>
+</div>
+
+<script>
+const API = "http://localhost:8000";
+let map, evMarker, stationMarkers = [];
+let currentLat  = 13.0827, currentLng = 80.2707;
+let autoDrive   = false;
+let autoInterval = null;
+let demandChart  = null;
+let selectedEV   = "nissan_leaf";
+
+const EV_LABELS = {
+  nissan_leaf:   "Nissan Leaf",
+  tesla_model3:  "Tesla Model 3",
+  vw_id3:        "Volkswagen ID.3",
+  bmw_ix3:       "BMW iX3",
+  kia_ev6:       "Kia EV6",
+  hyundai_kona:  "Hyundai Kona",
+  renault_zoe:   "Renault Zoe",
+  audi_q4:       "Audi Q4 e-tron",
+};
+
+// Init map
+map = L.map('map').setView([currentLat, currentLng], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap'
+}).addTo(map);
+
+const evIcon = L.divIcon({
+  html: '<div style="background:#4ade80;width:18px;height:18px;border-radius:50%;border:3px solid white;box-shadow:0 0 8px #4ade80"></div>',
+  iconSize: [18,18], iconAnchor: [9,9]
+});
+evMarker = L.marker([currentLat, currentLng], {icon: evIcon})
+  .addTo(map).bindPopup("Your EV").openPopup();
+
+function getBatteryColor(pct) {
+  if (pct > 60) return '#4ade80';
+  if (pct > 30) return '#fbbf24';
+  return '#ef4444';
+}
+
+function updateUI(state) {
+  const pct = state.battery_pct;
+  document.getElementById('battery-pct').textContent       = pct + '%';
+  document.getElementById('battery-pct').style.color       = getBatteryColor(pct);
+  document.getElementById('battery-bar').style.width       = pct + '%';
+  document.getElementById('battery-bar').style.background  = getBatteryColor(pct);
+  document.getElementById('speed').textContent             = state.speed_kmh;
+  document.getElementById('temp').textContent              = state.temperature_c + '°';
+  document.getElementById('trip').textContent              = state.trip_km;
+  document.getElementById('ac-status').textContent         = state.ac_on ? 'ON' : 'OFF';
+
+  const simpleRange = (pct * 3.5).toFixed(1);
+  document.getElementById('range-simple').textContent = 'Simple: ' + simpleRange + ' km';
+
+  if (state.ml_range_km) {
+    document.getElementById('range-ml').textContent     = 'ML: ' + state.ml_range_km + ' km';
+    document.getElementById('ml-simple').textContent    = simpleRange + ' km';
+    document.getElementById('ml-predicted').textContent = state.ml_range_km + ' km';
+    const diff = (state.ml_range_km - simpleRange).toFixed(1);
+    document.getElementById('ml-diff').textContent = (diff > 0 ? '+' : '') + diff + ' km';
+  }
+
+  document.getElementById('ev-type-label').textContent =
+    EV_LABELS[state.ev_type || selectedEV] || selectedEV;
+
+  document.getElementById('alert-box').classList.toggle('show', state.alert);
+
+  currentLat = state.latitude;
+  currentLng = state.longitude;
+  evMarker.setLatLng([currentLat, currentLng]);
+  map.panTo([currentLat, currentLng]);
+}
+
+function updateStations(data) {
+  stationMarkers.forEach(m => map.removeLayer(m));
+  stationMarkers = [];
+
+  const list     = document.getElementById('stations-list');
+  const stations = data.recommendations || [];
+
+  if (stations.length === 0) {
+    list.innerHTML = '<div class="no-stations">No reachable stations found</div>';
+    return;
+  }
+
+  list.innerHTML = '';
+  stations.forEach((s, i) => {
+    const demand   = s.demand || {};
+    const status   = demand.status   || 'unknown';
+    const free     = demand.free_ports !== undefined ? demand.free_ports : '?';
+    const total    = demand.total_ports || 4;
+    const wait     = demand.wait_minutes || 0;
+    const colors   = { green:'#4ade80', yellow:'#fbbf24', orange:'#f97316', red:'#ef4444', unknown:'#888' };
+    const dotColor = colors[demand.color] || '#888';
+
+    const el = document.createElement('div');
+    el.className = `station-item rank-${i+1}`;
+    el.innerHTML = `
+  <div class="station-name">${i+1}. ${s.name}</div>
+  <div class="station-meta">
+    <span>${s.distance_km} km</span>
+    <span>${s.power_kw} kW</span>
+    <span class="badge">Score: ${s.score}</span>
+  </div>
+  <div style="margin-top:6px;font-size:11px;display:flex;gap:10px;align-items:center">
+    <span style="color:${dotColor}">● ${status.toUpperCase()}</span>
+    <span style="color:#aaa">${free}/${total} ports free</span>
+  </div>
+  <div id="queue-${s.id || i}" style="margin-top:8px">
+    <button onclick="joinQueue(${s.id || i}, ${s.power_kw}, ${total})"
+      style="width:100%;padding:7px;background:#3b82f6;color:#fff;
+             border:none;border-radius:6px;font-size:12px;
+             font-weight:600;cursor:pointer;margin-top:4px">
+      Check Queue & Join
+    </button>
+  </div>
+`;
+    el.onclick = () => {
+      map.flyTo([s.lat, s.lng], 15);
+      loadDemandChart(s.id || i);
+    };
+    list.appendChild(el);
+
+    const stIcon = L.divIcon({
+      html: `<div style="background:${['#fbbf24','#94a3b8','#cd7c2f'][i]||'#4ade80'};
+             width:14px;height:14px;border-radius:50%;border:2px solid white;
+             font-size:9px;display:flex;align-items:center;justify-content:center;
+             color:white;font-weight:bold">${i+1}</div>`,
+      iconSize: [14,14], iconAnchor: [7,7]
+    });
+    const marker = L.marker([s.lat, s.lng], {icon: stIcon})
+      .addTo(map)
+      .bindPopup(`<b>${s.name}</b><br>${s.distance_km} km • ${s.power_kw} kW<br>
+                  <span style="color:${dotColor}">${status.toUpperCase()}</span> —
+                  ${free}/${total} ports free`);
+    stationMarkers.push(marker);
+  });
+
+  // Auto load demand chart for top station
+  if (stations[0]) loadDemandChart(stations[0].id || 0);
+}
+
+async function loadDemandChart(stationId) {
+  try {
+    const res  = await fetch(`${API}/stations/${stationId}/demand?total_ports=4`);
+    const data = await res.json();
+    const forecast = data.next_6h_forecast || [];
+
+    const labels = forecast.map(f => f.hour);
+    const values = forecast.map(f => f.occupancy_pct);
+    const colors = forecast.map(f => {
+      if (f.occupancy_pct > 80) return '#ef4444';
+      if (f.occupancy_pct > 60) return '#f97316';
+      if (f.occupancy_pct > 40) return '#fbbf24';
+      return '#4ade80';
+    });
+
+    if (demandChart) demandChart.destroy();
+
+    const ctx = document.getElementById('demand-chart').getContext('2d');
+    demandChart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          data:            values,
+          backgroundColor: colors,
+          borderRadius:    4,
+        }]
+      },
+      options: {
+        responsive:          true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: '#888', font: { size: 10 } }, grid: { color: '#2d3148' } },
+          y: {
+            min: 0, max: 100,
+            ticks: { color: '#888', font: { size: 10 },
+                     callback: v => v + '%' },
+            grid: { color: '#2d3148' }
+          }
+        }
+      }
+    });
+  } catch(e) {
+    console.log('Demand chart error:', e);
+  }
+}
+
+// ── Button functions ──
+async function tickEV() {
+  const res   = await fetch(`${API}/ev/tick?ev_type=${selectedEV}`, { method: 'POST' });
+  const state = await res.json();
+  updateUI(state);
+}
+
+async function resetEV() {
+  const res  = await fetch(`${API}/ev/reset`, { method: 'POST' });
+  const data = await res.json();
+  updateUI(data.state);
+  document.getElementById('stations-list').innerHTML =
+    '<div class="no-stations">Click Refresh to load stations</div>';
+  stationMarkers.forEach(m => map.removeLayer(m));
+  stationMarkers = [];
+  if (demandChart) { demandChart.destroy(); demandChart = null; }
+}
+
+async function loadRecommendations() {
+  const res  = await fetch(`${API}/recommend/smart`);
+  const data = await res.json();
+  if (data.ev_state) updateUI(data.ev_state);
+  updateStations(data);
+}
+
+function onEVTypeChange() {
+  selectedEV = document.getElementById('ev-type-select').value;
+  // Refresh EV status with new type
+  fetch(`${API}/ev/status?ev_type=${selectedEV}`)
+    .then(r => r.json())
+    .then(updateUI);
+}
+
+function toggleAutoDrive() {
+  autoDrive = !autoDrive;
+  const btn = document.getElementById('auto-btn');
+  btn.textContent = `AUTO DRIVE: ${autoDrive ? 'ON' : 'OFF'}`;
+  btn.classList.toggle('active', autoDrive);
+
+  if (autoDrive) {
+    // Tick every 3 seconds automatically
+    autoInterval = setInterval(async () => {
+      const res   = await fetch(`${API}/ev/tick?ev_type=${selectedEV}`, { method: 'POST' });
+      const state = await res.json();
+      updateUI(state);
+      // Auto refresh stations when battery drops below 40%
+      if (state.battery_pct < 40 && state.battery_pct % 5 < 1) {
+        loadRecommendations();
+      }
+    }, 3000);
+  } else {
+    clearInterval(autoInterval);
+  }
+}
+
+// Init
+async function init() {
+  const res   = await fetch(`${API}/ev/status?ev_type=${selectedEV}`);
+  const state = await res.json();
+  updateUI(state);
+}
+
+init();
+
+// Auto refresh status every 10 seconds
+setInterval(() => {
+  fetch(`${API}/ev/status?ev_type=${selectedEV}`)
+    .then(r => r.json())
+    .then(updateUI);
+}, 10000);
+async function joinQueue(stationId, powerKw, totalPorts) {
+  const state    = await fetch(`${API}/ev/status`).then(r => r.json());
+  const battery  = state.battery_pct;
+  const vehicleId = "my_vehicle";
+
+  const res  = await fetch(
+    `${API}/queue/${stationId}/join?vehicle_id=${vehicleId}` +
+    `&battery_pct=${battery}&power_kw=${powerKw}&total_ports=${totalPorts}`,
+    { method: 'POST' }
+  );
+  const data = await res.json();
+
+  const queueDiv = document.getElementById(`queue-${stationId}`);
+
+  if (data.status === "charging") {
+    queueDiv.innerHTML = `
+      <div style="background:#1a2e1a;border:1px solid #4ade80;border-radius:8px;
+                  padding:10px;margin-top:6px;font-size:12px">
+        <div style="color:#4ade80;font-weight:600;margin-bottom:4px">
+          Charging Now!
+        </div>
+        <div style="color:#aaa">Done by: ${data.estimated_done_at}</div>
+      </div>
+    `;
+  } else {
+    queueDiv.innerHTML = `
+      <div style="background:#1a1d2e;border:1px solid #3b82f6;border-radius:8px;
+                  padding:10px;margin-top:6px;font-size:12px">
+        <div style="color:#3b82f6;font-weight:600;margin-bottom:6px">
+          ${data.message}
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+          <div style="background:#252840;border-radius:6px;padding:8px;text-align:center">
+            <div style="font-size:22px;font-weight:700;color:#fbbf24">
+              #${data.queue_position}
+            </div>
+            <div style="color:#888;font-size:10px">Queue position</div>
+          </div>
+          <div style="background:#252840;border-radius:6px;padding:8px;text-align:center">
+            <div style="font-size:22px;font-weight:700;color:#f97316">
+              ${data.wait_minutes}
+            </div>
+            <div style="color:#888;font-size:10px">Minutes wait</div>
+          </div>
+        </div>
+        <div style="margin-top:8px;color:#aaa;font-size:11px">
+          Start charging: <span style="color:#4ade80">
+            ${data.estimated_start_charging}
+          </span>
+        </div>
+        <div style="color:#aaa;font-size:11px">
+          Done by: <span style="color:#4ade80">
+            ${data.estimated_done_at}
+          </span>
+        </div>
+        <button onclick="leaveQueue(${stationId})"
+          style="width:100%;margin-top:8px;padding:6px;
+                 background:#3d1515;color:#ef4444;border:1px solid #ef4444;
+                 border-radius:6px;font-size:11px;cursor:pointer">
+          Leave Queue
+        </button>
+      </div>
+    `;
+  }
+}
+
+async function leaveQueue(stationId) {
+  await fetch(
+    `${API}/queue/${stationId}/leave?vehicle_id=my_vehicle`,
+    { method: 'POST' }
+  );
+  const queueDiv = document.getElementById(`queue-${stationId}`);
+  queueDiv.innerHTML = `
+    <button onclick="joinQueue(${stationId}, 22, 4)"
+      style="width:100%;padding:7px;background:#3b82f6;color:#fff;
+             border:none;border-radius:6px;font-size:12px;
+             font-weight:600;cursor:pointer;margin-top:4px">
+      Check Queue & Join
+    </button>
+  `;
+}
+</script>
+</body>
+</html>
